@@ -18,7 +18,7 @@ from ocrmypdf.exceptions import MissingDependencyError
 
 INSTALL_HINT = (
     "Install OCRmyPDF with its rapidocr-webgpu extra, instead of its rapidocr "
-    "extra, in a new environment: uv tool install 'ocrmypdf[rapidocr-webgpu]'"
+    "extra, in a new environment. See 'Run RapidOCR on a GPU' in the documentation."
 )
 
 WEBGPU_PROVIDER = 'WebGpuExecutionProvider'

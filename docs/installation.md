@@ -946,7 +946,13 @@ uv sync --extra heic           # HEIF/HEIC image support
 uv sync --extra watcher        # File watching service
 uv sync --extra webservice     # Streamlit web UI
 uv sync --extra watcher --extra webservice  # Multiple features
+uv sync --extra rapidocr       # RapidOCR engine, on the CPU
+uv sync --extra rapidocr-webgpu --no-dev  # RapidOCR engine, on a GPU
 ```
+
+`uv sync` removes whatever its arguments do not ask for, so give the same extras
+each time. `rapidocr` and `rapidocr-webgpu` cannot be combined; see
+{ref}`rapidocr-gpu`.
 
 ### Development Tools
 

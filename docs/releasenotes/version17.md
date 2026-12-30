@@ -3,6 +3,16 @@
 
 # v17
 
+## Unreleased
+
+**Changes**
+
+- The RapidOCR engine can run on a GPU with `--rapidocr-device webgpu` (API:
+  `rapidocr_device=`). It needs the new `rapidocr-webgpu` extra, in place of
+  the `rapidocr` extra. See {ref}`rapidocr-gpu`.
+- Page images that do not become part of the output PDF are now compressed
+  lightly, which saves time on every scanned page with either OCR engine.
+
 ## v17.16.1
 
 **Fixes**

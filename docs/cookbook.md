@@ -431,15 +431,46 @@ Things to know:
   four times the CPU time per page, and about 1.2 GB of memory per worker
   at the default `--rapidocr-max-side-len` (about 2 GB at 4000). On a
   machine with many cores and limited memory, reduce `--jobs`.
-- **GPU.** `--rapidocr-device webgpu` runs the detection and recognition
-  models on a GPU, through ONNX Runtime's WebGPU provider. On Linux it uses
-  Vulkan, so it needs neither CUDA nor ROCm. Install the `rapidocr-webgpu`
-  extra instead of `rapidocr`, not as well as it: `onnxruntime` and
-  `onnxruntime-webgpu` install the same files, and break each other in one
-  environment. Page orientation still runs on the CPU.
+- **GPU.** The models can run on a GPU instead. See {ref}`rapidocr-gpu`.
 - **Plugins.** A plugin can prepare the image RapidOCR reads, for example to
   remove marks that hide text from it on a particular kind of document. See
   {ref}`rapidocr-plugins`.
+
+(rapidocr-gpu)=
+
+#### Run RapidOCR on a GPU
+
+`--rapidocr-device webgpu` runs RapidOCR's text detection and recognition
+models on a GPU, through ONNX Runtime's WebGPU provider. On Linux this uses
+Vulkan, so it needs a working Vulkan driver but neither CUDA nor ROCm. It has
+been tested on Linux with an AMD GPU only.
+
+It needs the `rapidocr-webgpu` extra, which is not in the releases on PyPI.
+Install it from the branch that has it:
+
+```bash
+uv tool install \
+  'ocrmypdf[rapidocr-webgpu] @ git+https://github.com/Fufuhu/OCRmyPDF@rapidocr-gpu'
+
+ocrmypdf --ocr-engine rapidocr --rapidocr-device webgpu -l jpn+eng in.pdf out.pdf
+```
+
+Things to know:
+
+- **Use one extra or the other.** Install `rapidocr-webgpu` instead of
+  `rapidocr`, not as well as it. They depend on `onnxruntime-webgpu` and
+  `onnxruntime`, which install the same files and break each other. uv refuses
+  to combine the two extras in a source checkout, but pip does not. If
+  OCRmyPDF says that it requires the onnxruntime-webgpu package although it is
+  installed, another package has brought in `onnxruntime`: start again with a
+  new environment.
+- **What runs on the GPU.** Rendering pages, finding their orientation and
+  writing the PDF still use the CPU, so `--jobs` still matters. Workers take
+  turns on the GPU.
+- **No fallback.** Without a usable GPU, use `--rapidocr-device cpu`, the
+  default. The option does nothing for other OCR engines.
+
+For its speed, see {ref}`performance-gpu`.
 
 ### PDF/A without Ghostscript
 

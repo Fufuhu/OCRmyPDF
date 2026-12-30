@@ -23,6 +23,27 @@ You can also avoid:
 -   `--force-ocr`
 -   Image preprocessing
 
+(performance-gpu)=
+
+### OCR on a GPU
+
+RapidOCR is slower than Tesseract on a CPU, but can be faster on a GPU. See
+{ref}`rapidocr-gpu` for how to set it up. These are single runs on 48 pages of
+synthetic Japanese text at 300 dpi, on a Ryzen AI 9 HX 370 (24 threads) with a
+Radeon AI PRO R9700, using `--optimize 0 --output-type pdf`:
+
+| OCR engine | Time | Character error rate |
+|------------|------|----------------------|
+| Tesseract | 23 s | 0.68% |
+| RapidOCR, CPU | 83 s | 0.05% |
+| RapidOCR, GPU, `--jobs 8` | 22 s | 0.05% |
+| RapidOCR, GPU, `--jobs 8 --no-use-threads` | 17 s | 0.05% |
+
+Real scans will give different results. More than about 8 jobs did not help,
+since the GPU works on one page at a time. `--no-use-threads` runs the workers
+as processes instead of threads, which lets them do more of the remaining work
+on the CPU at once.
+
 ## Memory
 
 Peak memory is set by the number of *pixels* in the largest page, not by the

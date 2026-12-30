@@ -40,6 +40,22 @@ style is that strings shown to the user are always in double quotes
 
 New features should come with tests that confirm their correctness.
 
+### RapidOCR on a GPU
+
+Most of `tests/test_rapidocr_gpu.py` runs anywhere. The tests in its `TestLive`
+class run the models on a GPU, and are skipped where there is none, as in
+continuous integration. Run them on a machine with a GPU after changing
+`src/ocrmypdf/rapidocr/gpu.py`:
+
+```bash
+uv sync --extra rapidocr-webgpu --no-dev --group test-webgpu
+uv run --no-sync pytest tests/test_rapidocr_gpu.py
+```
+
+The `test` group cannot be installed with the `rapidocr-webgpu` extra, because
+its `pymupdf` brings in `onnxruntime`, which overwrites `onnxruntime-webgpu`. To
+run the rest of the tests, use a separate environment with `uv sync --group test`.
+
 ### Tesseract OCR cache
 
 Running Tesseract on every test would make the test suite far too slow, so
