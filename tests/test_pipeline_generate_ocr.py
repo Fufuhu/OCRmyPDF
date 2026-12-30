@@ -67,23 +67,6 @@ class TestPageResultExtension:
         assert result.ocr_tree is None
 
 
-class TestFpdf2DirectPage:
-    """Test Fpdf2DirectPage dataclass for direct OcrElement input."""
-
-    def test_fpdf2_direct_page_exists(self):
-        """Fpdf2DirectPage dataclass should exist."""
-        from ocrmypdf._graft import Fpdf2DirectPage
-
-        assert Fpdf2DirectPage is not None
-
-    def test_fpdf2_direct_page_has_ocr_tree(self):
-        """Fpdf2DirectPage should have ocr_tree field."""
-        from ocrmypdf._graft import Fpdf2DirectPage
-
-        fields = {f.name for f in dataclasses.fields(Fpdf2DirectPage)}
-        assert 'ocr_tree' in fields
-
-
 class TestHOCRResultExtension:
     """Test HOCRResult dataclass extension."""
 

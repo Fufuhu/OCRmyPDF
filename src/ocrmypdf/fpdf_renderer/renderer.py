@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import atan, copysign, cos, degrees, radians, sin, sqrt
 from pathlib import Path
@@ -1219,11 +1220,14 @@ class Fpdf2MultiPageRenderer:
 
     This class handles multi-page documents by delegating to Fpdf2PdfRenderer
     for each page while sharing a single FPDF instance and font registration.
+
+    Give all pages at once and call render(), or call add_page() as each page
+    becomes available, and then output().
     """
 
     def __init__(
         self,
-        pages_data: list[tuple[int, OcrElement, float]],
+        pages_data: Sequence[tuple[int, OcrElement, float]],
         multi_font_manager: MultiFontManager,
         invisible_text: bool = True,
         debug_render_options: DebugRenderOptions | None = None,
@@ -1241,15 +1245,12 @@ class Fpdf2MultiPageRenderer:
         self.invisible_text = invisible_text
         self.debug_options = debug_render_options or DebugRenderOptions()
 
-    def render(self, output_path: Path) -> None:
-        """Render all pages to a single multi-page PDF.
+        # Shared by all pages
+        self._registered_fonts: dict[str, str] = {}
+        self._unit_widths: dict[tuple[str, str], float] = {}
+        self._pdf = self._create_pdf()
 
-        Args:
-            output_path: Output PDF file path
-        """
-        if not self.pages_data:
-            raise ValueError("No pages to render")
-
+    def _create_pdf(self) -> FPDF:
         # Create PDF (page size will be set per-page)
         pdf = FPDF(unit="pt")
         pdf.set_auto_page_break(auto=False)
@@ -1264,31 +1265,49 @@ class Fpdf2MultiPageRenderer:
             pdf.text_mode = TextMode.INVISIBLE
         else:
             pdf.text_mode = TextMode.FILL
+        return pdf
 
-        # Shared font registration across all pages
-        shared_registered_fonts: dict[str, str] = {}
-        shared_unit_widths: dict[tuple[str, str], float] = {}
+    def add_page(self, page: OcrElement, dpi: float) -> bool:
+        """Render a page after those already added.
 
-        # Render each page using Fpdf2PdfRenderer
+        Args:
+            page: Root OcrElement of the page
+            dpi: Source image DPI
+
+        Returns:
+            False if the page has no bounding box, and so was not added.
+        """
+        if page.bbox is None:
+            return False
+
+        page_renderer = Fpdf2PdfRenderer(
+            page=page,
+            dpi=dpi,
+            multi_font_manager=self.multi_font_manager,
+            invisible_text=self.invisible_text,
+            debug_render_options=self.debug_options,
+        )
+
+        # Share font registration to avoid re-registering fonts
+        page_renderer._registered_fonts = self._registered_fonts
+        page_renderer._unit_widths = self._unit_widths
+
+        page_renderer.render_to_pdf(self._pdf)
+        return True
+
+    def output(self, output_path: Path) -> None:
+        """Write the pages added so far to a PDF. No more can be added."""
+        self._pdf.output(str(output_path))
+
+    def render(self, output_path: Path) -> None:
+        """Render all pages to a single multi-page PDF.
+
+        Args:
+            output_path: Output PDF file path
+        """
+        if not self.pages_data:
+            raise ValueError("No pages to render")
+
         for _pageno, page, dpi in self.pages_data:
-            if page.bbox is None:
-                continue
-
-            # Create a renderer for this page
-            page_renderer = Fpdf2PdfRenderer(
-                page=page,
-                dpi=dpi,
-                multi_font_manager=self.multi_font_manager,
-                invisible_text=self.invisible_text,
-                debug_render_options=self.debug_options,
-            )
-
-            # Share font registration to avoid re-registering fonts
-            page_renderer._registered_fonts = shared_registered_fonts
-            page_renderer._unit_widths = shared_unit_widths
-
-            # Render page content to the shared PDF
-            page_renderer.render_to_pdf(pdf)
-
-        # Write PDF
-        pdf.output(str(output_path))
+            self.add_page(page, dpi)
+        self.output(output_path)

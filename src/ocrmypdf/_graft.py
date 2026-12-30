@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from ocrmypdf.fpdf_renderer import Fpdf2MultiPageRenderer
     from ocrmypdf.hocrtransform import OcrElement
 
 from pikepdf import (
@@ -57,29 +58,12 @@ class RenderMode(Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class Fpdf2PageInfo:
-    """Information needed to render and graft an fpdf2 page."""
+class _RenderedTextPage:
+    """A page rendered by fpdf2, waiting to be grafted."""
 
     pageno: int
-    hocr_path: Path
-    dpi: float
     autorotate_correction: int
     emplaced_page: bool
-
-
-@dataclass(frozen=True, slots=True)
-class Fpdf2ParsedPage:
-    """Parsed page data ready for fpdf2 rendering."""
-
-    pageno: int
-    ocr_tree: OcrElement
-    dpi: float
-    autorotate_correction: int
-    emplaced_page: bool
-
-
-# Alias for backward compatibility with plan documentation
-Fpdf2DirectPage = Fpdf2ParsedPage
 
 
 def _compute_text_misalignment(
@@ -778,9 +762,10 @@ class OcrGrafter:
         pdf_renderer = context.options.pdf_renderer
         self.use_sandwich_renderer = pdf_renderer == 'sandwich'
 
-        # For fpdf2: accumulate pages before rendering
-        self.fpdf2_hocr_pages: list[Fpdf2PageInfo] = []
-        self.fpdf2_parsed_pages: list[Fpdf2ParsedPage] = []
+        # For fpdf2: all pages go into one PDF, to share fonts, in the order
+        # they are given to graft_page
+        self._fpdf2_renderer: Fpdf2MultiPageRenderer | None = None
+        self._fpdf2_pages: list[_RenderedTextPage] = []
 
     def graft_page(
         self,
@@ -876,48 +861,45 @@ class OcrGrafter:
                     text_rotation=text_misaligned,
                 )
         else:
-            # fpdf2 renderer: accumulate page info for batch rendering.
+            # fpdf2 renderer: render the text now, while other pages are still
+            # being OCRed, and graft it when all pages are done.
             # The hOCR coordinates are in the corrected (upright) coordinate system.
             # We store autorotate_correction and emplaced_page to align the text
             # layer when grafting.
+            image_dpi = self.pdfinfo[pageno].dpi.to_scalar()
+            if ocr_output and ocr_output.stat().st_size > 0:
+                from ocrmypdf.hocrtransform.hocr_parser import HocrParser
+
+                ocr_tree = HocrParser(ocr_output).parse()
             if ocr_tree:
-                self.fpdf2_parsed_pages.append(
-                    Fpdf2ParsedPage(
-                        ocr_tree=ocr_tree,
-                        pageno=pageno,
-                        autorotate_correction=autorotate_correction,
-                        emplaced_page=emplaced_page,
-                        # Vector-only pages have no image DPI in pdfinfo, so
-                        # prefer the DPI the OCR engine saw, as for hOCR below.
-                        dpi=ocr_tree.dpi
-                        or self.pdfinfo[pageno].dpi.to_scalar()
-                        or float(VECTOR_PAGE_DPI),
+                # Prefer the DPI the OCR engine saw (scan_res in hOCR), which
+                # reflects the actual rasterization DPI. Vector-only pages have
+                # no image DPI in pdfinfo.
+                dpi = ocr_tree.dpi or image_dpi or float(VECTOR_PAGE_DPI)
+                if self._text_renderer().add_page(ocr_tree, dpi):
+                    self._fpdf2_pages.append(
+                        _RenderedTextPage(
+                            pageno=pageno,
+                            autorotate_correction=autorotate_correction,
+                            emplaced_page=emplaced_page,
+                        )
                     )
-                )
-            if ocr_output:
-                self.fpdf2_hocr_pages.append(
-                    Fpdf2PageInfo(
-                        hocr_path=ocr_output,
-                        pageno=pageno,
-                        autorotate_correction=autorotate_correction,
-                        emplaced_page=emplaced_page,
-                        dpi=self.pdfinfo[pageno].dpi.to_scalar(),
-                    )
-                )
+
+    def _text_renderer(self) -> Fpdf2MultiPageRenderer:
+        if self._fpdf2_renderer is None:
+            from ocrmypdf.font import MultiFontManager
+            from ocrmypdf.fpdf_renderer import Fpdf2MultiPageRenderer
+
+            self._fpdf2_renderer = Fpdf2MultiPageRenderer(
+                pages_data=(),
+                multi_font_manager=MultiFontManager(Path(__file__).parent / "data"),
+                invisible_text=True,
+            )
+        return self._fpdf2_renderer
 
     def finalize(self):
-        # Can have hocr OR parsed pages OR neither (no OCR), but not both
-        assert not (self.fpdf2_hocr_pages and self.fpdf2_parsed_pages), (
-            "Can't have both hocr and ocrtree pages"
-        )
-
-        if self.fpdf2_hocr_pages:
-            # Render all pages with fpdf2, then graft
-            parsed_pages = self._parse_hocr_pages()
-            self.fpdf2_parsed_pages = parsed_pages
-
-        if self.fpdf2_parsed_pages:
-            self._render_and_graft_fpdf2_pages()
+        if self._fpdf2_pages:
+            self._graft_fpdf2_pages()
 
         discard_text_search_index(self.pdf_base)
         discard_page_thumbnails(self.pdf_base)
@@ -928,76 +910,26 @@ class OcrGrafter:
         self.pdf_base.close()
         return self.output_file
 
-    def _parse_hocr_pages(self) -> list[Fpdf2ParsedPage]:
-        """Render all pages to multi-page PDF with shared fonts, then graft."""
-        from ocrmypdf.hocrtransform.hocr_parser import HocrParser
-
-        log.info(
-            "Parsing %d pages with HocrParser",
-            len(self.fpdf2_hocr_pages),
-        )
-
-        # Parse all hOCR files and collect OcrElements
-        pages_data: list[Fpdf2ParsedPage] = []
-        for page_info in self.fpdf2_hocr_pages:
-            if page_info.hocr_path.stat().st_size == 0:
-                continue  # Skip empty pages
-
-            # Parse hOCR to OcrElement
-            parser = HocrParser(page_info.hocr_path)
-            ocr_tree = parser.parse()
-
-            # Use DPI from hOCR (scan_res) which reflects actual rasterization DPI.
-            # Fall back to pdfinfo DPI or VECTOR_PAGE_DPI for vector-only pages.
-            effective_dpi = ocr_tree.dpi or page_info.dpi or float(VECTOR_PAGE_DPI)
-            pages_data.append(
-                Fpdf2ParsedPage(
-                    pageno=page_info.pageno,
-                    ocr_tree=ocr_tree,
-                    dpi=effective_dpi,
-                    autorotate_correction=page_info.autorotate_correction,
-                    emplaced_page=page_info.emplaced_page,
-                )
-            )
-
-        return pages_data
-
-    def _render_and_graft_fpdf2_pages(self):
-        font_dir = Path(__file__).parent / "data"
-
-        # Render all pages to single PDF
+    def _graft_fpdf2_pages(self):
+        """Graft the pages rendered by fpdf2 onto the base PDF."""
         multi_page_pdf_path = self.context.get_path('fpdf2_multipage.pdf')
-
-        from ocrmypdf.font import MultiFontManager
-        from ocrmypdf.fpdf_renderer import Fpdf2MultiPageRenderer
-
-        multi_font_manager = MultiFontManager(font_dir)
-        # Build renderer input as (pageno, ocr_tree, dpi) tuples
-        renderer_pages_data = [
-            (parsed.pageno, parsed.ocr_tree, parsed.dpi)
-            for parsed in self.fpdf2_parsed_pages
-        ]
-        renderer = Fpdf2MultiPageRenderer(
-            pages_data=renderer_pages_data,
-            multi_font_manager=multi_font_manager,
-            invisible_text=True,
-        )
-
-        renderer.render(multi_page_pdf_path)
+        self._text_renderer().output(multi_page_pdf_path)
 
         # Now graft each page from the multi-page PDF
         with Pdf.open(multi_page_pdf_path, conversion_mode='explicit') as pdf_text:
-            for idx, parsed in enumerate(self.fpdf2_parsed_pages):
+            for idx, rendered in enumerate(self._fpdf2_pages):
                 # Copy page from multi-page PDF
                 text_page = pdf_text.pages[idx]
 
-                content_rotation = self.pdfinfo[parsed.pageno].rotation
+                content_rotation = self.pdfinfo[rendered.pageno].rotation
                 text_misaligned = _compute_text_misalignment(
                     content_rotation,
-                    parsed.autorotate_correction,
-                    parsed.emplaced_page,
+                    rendered.autorotate_correction,
+                    rendered.emplaced_page,
                 )
-                self._graft_fpdf2_text_layer(parsed.pageno, text_page, text_misaligned)
+                self._graft_fpdf2_text_layer(
+                    rendered.pageno, text_page, text_misaligned
+                )
 
         # Clean up multi-page PDF if not keeping temp files
         if not self.context.options.keep_temporary_files:

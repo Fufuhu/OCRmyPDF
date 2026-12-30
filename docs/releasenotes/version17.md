@@ -14,7 +14,8 @@
 - Page images that do not become part of the output PDF are now compressed
   lightly, which saves time on every scanned page with either OCR engine.
 - The text layer of long documents is now created faster, in less than half the
-  time for Japanese. The output is unchanged.
+  time for Japanese, and while other pages are still being recognized instead of
+  after them all. The output is unchanged.
 
 ## v17.16.1
 

@@ -15,8 +15,7 @@ import pytest
 CONTAINERS = [
     ('ocrmypdf._exec.ghostscript', 'StyleLostSubstitution'),
     ('ocrmypdf._exec.unpaper', '_UnpaperIO'),
-    ('ocrmypdf._graft', 'Fpdf2PageInfo'),
-    ('ocrmypdf._graft', 'Fpdf2ParsedPage'),
+    ('ocrmypdf._graft', '_RenderedTextPage'),
     ('ocrmypdf._graft', '_StrippedContent'),
     ('ocrmypdf._metadata', 'ZonedPdfDate'),
     ('ocrmypdf._pageboxes', 'BoxRepair'),
