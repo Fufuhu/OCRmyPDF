@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fpdf import FPDF
 
 from ocrmypdf.font import MultiFontManager
 from ocrmypdf.font.font_provider import BuiltinFontProvider
@@ -258,6 +259,69 @@ class TestFpdf2MultiPageRenderer:
 
         assert output_path.exists()
         assert output_path.stat().st_size > 0
+
+
+class TestTextWidths:
+    """Unshaped text is measured once, and scaled to each font size."""
+
+    @staticmethod
+    def _page(font_px):
+        words = [
+            OcrElement(
+                ocr_class=OcrClass.WORD,
+                text=text,
+                bbox=BoundingBox(
+                    left=100 + 60 * n, top=100, right=150 + 60 * n, bottom=100 + font_px
+                ),
+            )
+            for n, text in enumerate(['one', 'two', 'one', 'two', 'one'])
+        ]
+        line = OcrElement(
+            ocr_class=OcrClass.LINE,
+            bbox=BoundingBox(left=100, top=100, right=400, bottom=100 + font_px),
+            baseline=Baseline(slope=0.0, intercept=0),
+            children=words,
+        )
+        paragraph = OcrElement(
+            ocr_class=OcrClass.PARAGRAPH, bbox=line.bbox, children=[line]
+        )
+        return OcrElement(
+            ocr_class=OcrClass.PAGE,
+            bbox=BoundingBox(left=0, top=0, right=1000, bottom=1000),
+            children=[paragraph],
+        )
+
+    def test_measured_once_across_pages(
+        self, monkeypatch, multi_font_manager, tmp_path
+    ):
+        measured = []
+        get_string_width = FPDF.get_string_width
+
+        def spy(pdf, text, *args, **kwargs):
+            measured.append(text)
+            return get_string_width(pdf, text, *args, **kwargs)
+
+        monkeypatch.setattr(FPDF, 'get_string_width', spy)
+        Fpdf2MultiPageRenderer(
+            pages_data=[(n, self._page(20 + 7 * n), 72.0) for n in range(3)],
+            multi_font_manager=multi_font_manager,
+        ).render(tmp_path / 'out.pdf')
+        assert sorted(measured) == [' ', 'one', 'two']
+
+    @pytest.mark.parametrize('size', [3.7, 9.6, 12, 71.3])
+    def test_same_as_measuring_at_size(self, multi_font_manager, font_dir, size):
+        renderer = Fpdf2PdfRenderer(self._page(20), 72.0, multi_font_manager)
+        pdf = FPDF(unit='pt')
+        pdf.set_text_shaping(True)
+        pdf.add_font('noto', fname=str(font_dir / 'NotoSans-Regular.ttf'))
+        shaping = dict(pdf.text_shaping)
+        # "ffi" is a ligature when shaped
+        widths = [renderer._unshaped_width(pdf, 'noto', 'office', size) for _ in 'ab']
+        assert pdf.text_shaping == shaping
+        pdf.text_shaping = None
+        pdf.set_font('noto', size=size)
+        expected = pdf.get_string_width('office')
+        assert widths == pytest.approx([expected, expected])
 
 
 class TestFpdf2RendererWithHocr:

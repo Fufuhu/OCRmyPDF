@@ -42,8 +42,8 @@ Radeon AI PRO R9700, using `--optimize 0 --output-type pdf`:
 
 Real scans will give different results. `--no-use-threads` runs the workers as
 processes instead of threads, which lets them do more of the remaining work on
-the CPU at once. With it, 12 jobs were slightly faster than 8, and 16 no faster
-than 12, because by then the GPU is busy all the time.
+the CPU at once. With it, 12 jobs were slightly faster than 8. On 96 pages, 16
+jobs were about 10% faster than 12, but on 48 pages they were not.
 
 Starting up and loading the models takes about 3 seconds for each file, so a GPU
 helps less with files of only a few pages.

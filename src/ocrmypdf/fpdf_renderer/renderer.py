@@ -307,6 +307,8 @@ class Fpdf2PdfRenderer:
 
         # Registered fonts: font_path -> fpdf_family_name
         self._registered_fonts: dict[str, str] = {}
+        # Width at 1 pt of unshaped text: (fpdf_family_name, text) -> width
+        self._unit_widths: dict[tuple[str, str], float] = {}
         # Track whether we've already logged the info-level suppression message
         self._logged_aspect_ratio_suppression = False
 
@@ -727,16 +729,21 @@ class Fpdf2PdfRenderer:
                     )
                 )
             )
-            saved_shaping = pdf.text_shaping
-            if not word_shaped:
-                pdf.text_shaping = None
             natural_width = 0.0
-            for run in runs:
-                pdf.set_font(run.font_family, size=font_size)
-                natural_width += pdf.get_string_width(run.text)
-            pdf.set_font(runs[0].font_family, size=font_size)
-            space_width = pdf.get_string_width(' ')
-            pdf.text_shaping = saved_shaping
+            if word_shaped:
+                for run in runs:
+                    pdf.set_font(run.font_family, size=font_size)
+                    natural_width += pdf.get_string_width(run.text)
+                pdf.set_font(runs[0].font_family, size=font_size)
+                space_width = pdf.get_string_width(' ')
+            else:
+                for run in runs:
+                    natural_width += self._unshaped_width(
+                        pdf, run.font_family, run.text, font_size
+                    )
+                space_width = self._unshaped_width(
+                    pdf, runs[0].font_family, ' ', font_size
+                )
             if natural_width > 0 and word_width_pt > 0:
                 word_tz = (word_width_pt / natural_width) * 100
             else:
@@ -817,6 +824,25 @@ class Fpdf2PdfRenderer:
         if progress < 0:
             textangle = textangle - 180.0 if textangle > 0 else textangle + 180.0
         return textangle
+
+    def _unshaped_width(
+        self, pdf: FPDF, font_family: str, text: str, font_size: float
+    ) -> float:
+        """Width of text in a font, without shaping. May change the current font.
+
+        Measuring is slow, and CJK text is measured one character at a time, so
+        the width of each text is kept. Without shaping, it is proportional to
+        the font size.
+        """
+        key = (font_family, text)
+        width = self._unit_widths.get(key)
+        if width is None:
+            saved_shaping = pdf.text_shaping
+            pdf.text_shaping = None
+            pdf.set_font(font_family, size=1)
+            width = self._unit_widths[key] = pdf.get_string_width(text)
+            pdf.text_shaping = saved_shaping
+        return width * font_size
 
     def _check_aspect_ratio_plausible(
         self,
@@ -1241,6 +1267,7 @@ class Fpdf2MultiPageRenderer:
 
         # Shared font registration across all pages
         shared_registered_fonts: dict[str, str] = {}
+        shared_unit_widths: dict[tuple[str, str], float] = {}
 
         # Render each page using Fpdf2PdfRenderer
         for _pageno, page, dpi in self.pages_data:
@@ -1258,6 +1285,7 @@ class Fpdf2MultiPageRenderer:
 
             # Share font registration to avoid re-registering fonts
             page_renderer._registered_fonts = shared_registered_fonts
+            page_renderer._unit_widths = shared_unit_widths
 
             # Render page content to the shared PDF
             page_renderer.render_to_pdf(pdf)
