@@ -446,11 +446,11 @@ Vulkan, so it needs a working Vulkan driver but neither CUDA nor ROCm. It has
 been tested on Linux with an AMD GPU only.
 
 It needs the `rapidocr-webgpu` extra, which is not in the releases on PyPI.
-Install it from the branch that has it:
+Install it from the fork that has it:
 
 ```bash
 uv tool install \
-  'ocrmypdf[rapidocr-webgpu] @ git+https://github.com/Fufuhu/OCRmyPDF@rapidocr-gpu'
+  'ocrmypdf[rapidocr-webgpu] @ git+https://github.com/Fufuhu/OCRmyPDF@main'
 
 ocrmypdf --ocr-engine rapidocr --rapidocr-device webgpu -l jpn+eng in.pdf out.pdf
 ```
