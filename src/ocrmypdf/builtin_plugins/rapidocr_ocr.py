@@ -58,6 +58,7 @@ from ocrmypdf.rapidocr.engine import (
     _create_engine,
     _get_engine,
     _import_rapidocr,
+    _is_vertical_text,
     _ocr,
     _orientation_by_recognition,
     _orientation_model,
@@ -225,13 +226,22 @@ class RapidOcrEngine(OcrEngine):
             return OrientationConfidence(angle=0, confidence=0.0)
         model = _orientation_model(options.rapidocr.model_dir)
         if model is None:
-            return _orientation_by_recognition(engine, image, quads)
-        direction = model(image)
-        recognition = None
-        if needs_recognition(votes, direction):
-            recognition = _orientation_by_recognition(engine, image, quads)
-        result = combine_orientation(votes, direction, recognition)
-        log.debug(f"Orientation: {votes}, {direction}, {recognition} -> {result}")
+            result = _orientation_by_recognition(engine, image, quads)
+        else:
+            direction = model(image)
+            recognition = None
+            if needs_recognition(votes, direction):
+                recognition = _orientation_by_recognition(engine, image, quads)
+            result = combine_orientation(votes, direction, recognition)
+            log.debug(f"Orientation: {votes}, {direction}, {recognition} -> {result}")
+        # The columns of vertical text look like the lines of a sideways page
+        if (
+            result.angle in (90, 270)
+            and result.confidence > 0
+            and _is_vertical_text(engine, image, quads)
+        ):
+            log.debug("Orientation: the page is upright, with vertical text")
+            return OrientationConfidence(angle=0, confidence=0.0)
         return result
 
     @staticmethod

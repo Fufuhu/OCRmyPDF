@@ -70,9 +70,13 @@ class MultiFontManager:
         'chi': 'NotoSansSC-Regular',  # Chinese (generic → Simplified)
         'zho': 'NotoSansSC-Regular',  # Chinese (ISO 639-3)
         'chi_sim': 'NotoSansSC-Regular',  # Chinese Simplified (Tesseract)
+        'chi_sim_vert': 'NotoSansSC-Regular',
         'chi_tra': 'NotoSansTC-Regular',  # Chinese Traditional (Tesseract)
+        'chi_tra_vert': 'NotoSansTC-Regular',
         'jpn': 'NotoSansJP-Regular',  # Japanese
+        'jpn_vert': 'NotoSansJP-Regular',
         'kor': 'NotoSansKR-Regular',  # Korean
+        'kor_vert': 'NotoSansKR-Regular',
         # Thai
         'tha': 'NotoSansThai-Regular',  # Thai
         # Hebrew

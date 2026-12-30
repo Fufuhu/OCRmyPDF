@@ -34,6 +34,7 @@ CONTAINERS = [
     ('ocrmypdf.builtin_plugins.ghostscript', '_JpegStream'),
     ('ocrmypdf.builtin_plugins.pypdfium', '_RenderedBitmap'),
     ('ocrmypdf.builtin_plugins.pypdfium', '_OutputImage'),
+    ('ocrmypdf.rapidocr.columns', '_Column'),
     ('ocrmypdf.rapidocr.languages', 'RecModel'),
     ('ocrmypdf.rapidocr.orientation', 'OrientationLines'),
     ('ocrmypdf.rapidocr.orientation', 'OrientationCrops'),

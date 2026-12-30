@@ -387,10 +387,16 @@ Things to know:
   languages you need. RapidOCR uses one recognition model at a time, so `-l`
   may combine languages read by the same model only; English may be added to
   any.
-- **Vertical Japanese.** Vertical text is recognized with `-l jpn`, but its
-  columns come out from left to right, so extracted text reads in the wrong
-  order. `jpn_vert` is not supported. Use Tesseract with `-l jpn_vert` where the
-  order matters.
+- **Vertical Japanese and Chinese.** `-l jpn_vert`, `chi_sim_vert` and
+  `chi_tra_vert` are accepted and mean the same as `jpn`, `chi_sim` and
+  `chi_tra`: vertical text is found by its shape. On a page that is mostly
+  vertical text, columns come out from right to left, tier by tier, with
+  horizontal headings before them and page numbers after. The right page of two
+  facing pages comes first. Ruby follows the text it belongs to, as lines of its
+  own. A page with more horizontal than vertical text keeps the order for
+  horizontal text. `--rotate-pages` leaves upright pages of vertical text as
+  they are, but cannot put right ones that are sideways or upside down, and
+  `--deskew` does not straighten them, because both go by horizontal lines.
 - **Download size.** The `rapidocr` package (a 27 MB wheel) bundles the
   PP-OCRv6 small detection (9.5 MB) and recognition (21 MB) models and a
   0.6 MB line classifier, which OCRmyPDF does not use. `onnxruntime` is a

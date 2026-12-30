@@ -30,6 +30,9 @@ _V6_CODES = (
     'vie '
 )
 _V6_LANGUAGES = frozenset(_V6_CODES.split())
+# Tesseract has separate models for vertical text. RapidOCR reads vertical
+# lines with the same models.
+_V6_VERTICAL = frozenset({'chi_sim_vert', 'chi_tra_vert', 'jpn_vert'})
 
 
 def _v5(lang_type: str) -> RecModel:
@@ -38,6 +41,7 @@ def _v5(lang_type: str) -> RecModel:
 
 _OTHER_LANGUAGES: dict[str, RecModel] = {
     'kor': _v5('korean'),
+    'kor_vert': _v5('korean'),
     'rus': _v5('eslav'),
     'ukr': _v5('eslav'),
     'bel': _v5('eslav'),
@@ -66,7 +70,7 @@ _OTHER_LANGUAGES: dict[str, RecModel] = {
 }
 
 _LANGUAGE_MODELS: dict[str, RecModel] = {
-    **dict.fromkeys(_V6_LANGUAGES, _PPOCR_V6),
+    **dict.fromkeys(_V6_LANGUAGES | _V6_VERTICAL, _PPOCR_V6),
     **_OTHER_LANGUAGES,
 }
 

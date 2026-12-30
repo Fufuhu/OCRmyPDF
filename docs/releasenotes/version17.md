@@ -16,6 +16,13 @@
 - The text layer of long documents is now created faster, in less than half the
   time for Japanese, and while other pages are still being recognized instead of
   after them all. The output is unchanged.
+- RapidOCR now reads pages of vertical Japanese and Chinese in the right order:
+  columns from right to left, and tier by tier. It also reads the punctuation,
+  small kana and long vowel marks in vertical text, most of which it left out
+  before. The language codes `jpn_vert`, `chi_sim_vert`, `chi_tra_vert` and
+  `kor_vert` are accepted.
+- With RapidOCR, `--rotate-pages` no longer turns upright pages of vertical
+  Japanese or Chinese on their side.
 
 ## v17.16.1
 

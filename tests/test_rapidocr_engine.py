@@ -3007,7 +3007,8 @@ class TestOrientationModelFallback:
         found = rapidocr_ocr.RapidOcrEngine.get_orientation(image, _options())
         assert found.angle == 180
 
-    def test_model_skips_recognition(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize('vertical_text', [False, True])
+    def test_model_skips_recognition(self, monkeypatch, tmp_path, vertical_text):
         from PIL import Image
 
         image = tmp_path / 'page.png'
@@ -3027,9 +3028,16 @@ class TestOrientationModelFallback:
             raise AssertionError("recognition should not run")
 
         monkeypatch.setattr(rapidocr_engine, '_mean_rec_score', no_recognition)
+        # Only whether a sideways page is really vertical text is checked
+        monkeypatch.setattr(
+            rapidocr_ocr, '_is_vertical_text', lambda *args: vertical_text
+        )
         found = rapidocr_ocr.RapidOcrEngine.get_orientation(image, _options())
-        assert found.angle == 270
-        assert found.confidence >= 14
+        if vertical_text:
+            assert (found.angle, found.confidence) == (0, 0)
+        else:
+            assert found.angle == 270
+            assert found.confidence >= 14
 
 
 def _orientation_model_or_skip():

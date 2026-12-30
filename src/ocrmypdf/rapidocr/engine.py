@@ -17,6 +17,8 @@ from PIL import Image
 from ocrmypdf.exceptions import MissingDependencyError
 from ocrmypdf.hocrtransform import OcrElement
 from ocrmypdf.pluginspec import OrientationConfidence
+from ocrmypdf.rapidocr.columns import read_columns_upright, upright_lines
+from ocrmypdf.rapidocr.geometry import _as_quad
 from ocrmypdf.rapidocr.gpu import move_to_webgpu
 from ocrmypdf.rapidocr.languages import RecModel
 from ocrmypdf.rapidocr.layout import rapidocr_to_ocr_tree
@@ -33,6 +35,7 @@ from ocrmypdf.rapidocr.orientation import (
     select_orientation_lines,
 )
 from ocrmypdf.rapidocr.stacks import _Lines, _Reading, split_stacked_cells
+from ocrmypdf.rapidocr.vertical import _is_cjk
 from ocrmypdf.rapidocr.words import word_confidences
 
 #: Most text regions RapidOCR keeps on a page. Its default of 1000 drops the
@@ -42,6 +45,11 @@ MAX_TEXT_REGIONS = 100_000
 #: RapidOCR's default least score of a line it keeps (Global.text_score),
 #: for an engine that does not say.
 DEFAULT_TEXT_SCORE = 0.5
+#: Lines running down a page are upright vertical text if they score at least
+#: this both as lines turned a quarter turn, and character by character as they
+#: stand. Characters lying on their sides scored 0.41 to 0.50 on test pages,
+#: and upright ones 0.93 or more.
+VERTICAL_TEXT_SCORE = 0.8
 
 
 INSTALL_HINT = (
@@ -498,6 +506,38 @@ def _orientation_by_recognition(
     )
 
 
+def _is_vertical_text(engine: Any, image: Image.Image, quads: Any) -> bool:
+    """Whether lines that run down a page are columns of upright CJK text.
+
+    They may also be the horizontal lines of a page turned a quarter turn
+    clockwise. Turned back, both read well, because the recognizer can read
+    characters lying on their sides, but only an upright page still reads
+    when each character is taken as it stands on the page.
+    """
+    import numpy as np
+
+    selected = select_orientation_lines(quads)
+    if selected is None or not selected.vertical:
+        return False
+    array = np.asarray(image.convert('RGB'))[:, :, ::-1]  # RapidOCR wants BGR
+    crops = [orientation_crops(array, quads[i], True) for i in selected.indices]
+    downward = _recognize(engine, [c.upright for c in crops if c.upright.size])
+    chars = ''.join(''.join(r.text.split()) for r in downward)
+    if (
+        not chars
+        or 2 * sum(map(_is_cjk, chars)) <= len(chars)
+        or sum(r.score for r in downward) < VERTICAL_TEXT_SCORE * len(downward)
+    ):
+        return False
+    upright = upright_lines(
+        {i: _as_quad(quads[i]) for i in selected.indices},
+        np.asarray(image.convert('L')),
+    )
+    if not upright:
+        return False
+    return _mean_rec_score(engine, list(upright.values())) >= VERTICAL_TEXT_SCORE
+
+
 def read_page(
     page: PageImage,
     config: EngineConfig,
@@ -516,7 +556,8 @@ def read_page(
 
     A tall box over a narrow column of short table cells, which RapidOCR
     reads as a line of vertical text, or reads so poorly that it discards
-    it, is split into one line per cell, each read again upright.
+    it, is split into one line per cell, each read again upright. Columns of
+    vertical text are read again too, with their characters set upright.
     """
     import numpy as np
 
@@ -545,6 +586,7 @@ def read_page(
             page_number=page_number,
         )
     grey = np.asarray(image.convert('L'))
+    read_grey = grey if detect_image is None else np.asarray(detect_image.convert('L'))
     lines = split_stacked_cells(
         _Lines(
             result.boxes,
@@ -553,9 +595,12 @@ def read_page(
             result.word_results,
             discarded=result.discarded,
         ),
-        grey if detect_image is None else np.asarray(detect_image.convert('L')),
+        read_grey,
         lambda crops: _recognize(engine, crops),
         text_score=result.text_score,
+    )
+    lines = read_columns_upright(
+        lines, read_grey, lambda crops: _recognize(engine, crops)
     )
     return rapidocr_to_ocr_tree(
         lines.boxes,

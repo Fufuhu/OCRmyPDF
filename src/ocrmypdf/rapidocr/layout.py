@@ -30,6 +30,7 @@ from ocrmypdf.rapidocr.ink import (
     _InkMetrics,
     _sized,
 )
+from ocrmypdf.rapidocr.vertical import vertical_blocks
 from ocrmypdf.rapidocr.words import (
     _align_word_results,
     _separate_words,
@@ -567,7 +568,9 @@ def rapidocr_to_ocr_tree(
         )
         if str(text).strip()
     ]
-    blocks = _layout_blocks(lines)
+    blocks = vertical_blocks(lines, width, height, _layout_blocks)
+    if blocks is None:
+        blocks = _layout_blocks(lines)
     if image is not None:
         # After layout, which relies on the detection boxes' consistent size
         rows = [block for block in blocks if _on_one_row(block)]
