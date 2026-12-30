@@ -62,6 +62,11 @@ rapidocr = [
   "rapidocr>=3.10",
   "onnxruntime>=1.21",
 ] # Alternative CPU OCR engine (PP-OCR models)
+rapidocr-webgpu = [
+  "rapidocr>=3.10",
+  "onnx>=1.17",
+  "onnxruntime-webgpu>=1.27",
+] # RapidOCR on a GPU; use instead of the rapidocr extra, not with it
 
 [project.scripts]
 ocrmypdf = "ocrmypdf.__main__:run"
@@ -98,6 +103,14 @@ exclude_lines = [
   "if False:",
   "if __name__ == .__main__.:",
   "if TYPE_CHECKING:",
+]
+
+[tool.uv]
+# onnxruntime and onnxruntime-webgpu install the same files. The test group gets
+# onnxruntime from pymupdf.
+conflicts = [
+  [{ extra = "rapidocr" }, { extra = "rapidocr-webgpu" }],
+  [{ group = "test" }, { extra = "rapidocr-webgpu" }],
 ]
 
 [tool.pytest.ini_options]
@@ -199,6 +212,9 @@ dev = [
   "pygithub>=2.9.1",
   "ocrmypdf[watcher]", # mypy checks ocrmypdf.watcher
 ]
+# For tests/test_rapidocr_gpu.py on a machine with a GPU:
+# uv sync --extra rapidocr-webgpu --no-dev --group test-webgpu
+test-webgpu = ["pytest>=6.2.5", "pytest-xdist>=2.5.0"]
 test = [
   # Core testing framework
   "coverage[toml]>=6.2",
@@ -208,6 +224,7 @@ test = [
   "pytest-xdist>=2.5.0",
   # Test dependencies
   "numpy>=2", # RapidOCR plugin tests exercise numpy code without rapidocr
+  "onnx>=1.17", # RapidOCR GPU tests edit and evaluate a small model
   "python-xmp-toolkit==2.0.1", # also requires apt-get install libexempi3
   "reportlab>=3.6.8",
   "ocrmypdf[watcher]", # watcher is part of the package and tested

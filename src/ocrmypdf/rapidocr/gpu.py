@@ -16,6 +16,11 @@ from typing import Any
 
 from ocrmypdf.exceptions import MissingDependencyError
 
+INSTALL_HINT = (
+    "Install OCRmyPDF with its rapidocr-webgpu extra, instead of its rapidocr "
+    "extra, in a new environment: uv tool install 'ocrmypdf[rapidocr-webgpu]'"
+)
+
 WEBGPU_PROVIDER = 'WebGpuExecutionProvider'
 
 #: Held to create or run any WebGPU session. ONNX Runtime's sessions share one
@@ -44,12 +49,13 @@ def check_webgpu() -> None:
         import onnxruntime
     except ImportError as e:
         raise MissingDependencyError(
-            "--rapidocr-device webgpu requires the onnx and onnxruntime-webgpu packages"
+            "--rapidocr-device webgpu requires the onnx and onnxruntime-webgpu "
+            "packages. " + INSTALL_HINT
         ) from e
     if WEBGPU_PROVIDER not in onnxruntime.get_available_providers():
         raise MissingDependencyError(
             "--rapidocr-device webgpu requires the onnxruntime-webgpu package, "
-            "installed in place of onnxruntime"
+            "installed in place of onnxruntime. " + INSTALL_HINT
         )
 
 
@@ -111,11 +117,12 @@ def _with_argmax(path: Path) -> bytes:
             )
         )
     graph.node.extend(nodes)
+    shape = [None, None]  # batch, step
     del graph.output[:]
     graph.output.extend(
         [
-            helper.make_tensor_value_info('ocrmypdf_idx', TensorProto.INT64, None),
-            helper.make_tensor_value_info('ocrmypdf_max', TensorProto.FLOAT, None),
+            helper.make_tensor_value_info('ocrmypdf_idx', TensorProto.INT64, shape),
+            helper.make_tensor_value_info('ocrmypdf_max', TensorProto.FLOAT, shape),
         ]
     )
     return model.SerializeToString()

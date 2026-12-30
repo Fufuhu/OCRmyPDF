@@ -431,6 +431,12 @@ Things to know:
   four times the CPU time per page, and about 1.2 GB of memory per worker
   at the default `--rapidocr-max-side-len` (about 2 GB at 4000). On a
   machine with many cores and limited memory, reduce `--jobs`.
+- **GPU.** `--rapidocr-device webgpu` runs the detection and recognition
+  models on a GPU, through ONNX Runtime's WebGPU provider. On Linux it uses
+  Vulkan, so it needs neither CUDA nor ROCm. Install the `rapidocr-webgpu`
+  extra instead of `rapidocr`, not as well as it: `onnxruntime` and
+  `onnxruntime-webgpu` install the same files, and break each other in one
+  environment. Page orientation still runs on the CPU.
 - **Plugins.** A plugin can prepare the image RapidOCR reads, for example to
   remove marks that hide text from it on a particular kind of document. See
   {ref}`rapidocr-plugins`.
