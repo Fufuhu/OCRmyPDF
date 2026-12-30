@@ -387,6 +387,10 @@ Things to know:
   languages you need. RapidOCR uses one recognition model at a time, so `-l`
   may combine languages read by the same model only; English may be added to
   any.
+- **Vertical Japanese.** Vertical text is recognized with `-l jpn`, but its
+  columns come out from left to right, so extracted text reads in the wrong
+  order. `jpn_vert` is not supported. Use Tesseract with `-l jpn_vert` where the
+  order matters.
 - **Download size.** The `rapidocr` package (a 27 MB wheel) bundles the
   PP-OCRv6 small detection (9.5 MB) and recognition (21 MB) models and a
   0.6 MB line classifier, which OCRmyPDF does not use. `onnxruntime` is a
@@ -465,8 +469,10 @@ Things to know:
   installed, another package has brought in `onnxruntime`: start again with a
   new environment.
 - **What runs on the GPU.** Rendering pages, finding their orientation and
-  writing the PDF still use the CPU, so `--jobs` still matters. Workers take
-  turns on the GPU.
+  writing the PDF still use the CPU, so `--jobs` still matters.
+- **Precision.** The models compute in 16 bit floats if the GPU has them, and in
+  32 bit floats if not. The text may differ slightly from the CPU's, mostly in
+  punctuation and specks.
 - **No fallback.** Without a usable GPU, use `--rapidocr-device cpu`, the
   default. The option does nothing for other OCR engines.
 

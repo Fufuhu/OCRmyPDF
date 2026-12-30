@@ -162,6 +162,74 @@ def test_lock_released_after_failure():
     assert not gpu._gpu_lock.locked()
 
 
+def test_half_precision_keeps_inputs_and_outputs():
+    onnx = pytest.importorskip('onnx')
+    ort = pytest.importorskip('onnxruntime')
+    from onnx import TensorProto, helper, numpy_helper
+
+    weights = np.array([[0.5, 0.25], [1.5, 2.0]], dtype=np.float32)
+    graph = helper.make_graph(
+        [helper.make_node('MatMul', ['x', 'w'], ['y'])],
+        'g',
+        [helper.make_tensor_value_info('x', TensorProto.FLOAT, [1, 2])],
+        [helper.make_tensor_value_info('y', TensorProto.FLOAT, [1, 2])],
+        [numpy_helper.from_array(weights, 'w')],
+    )
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid('', 17)], ir_version=8
+    )
+    converted = gpu._half_precision(model.SerializeToString())
+    half = onnx.load_from_string(converted)
+    assert [i.data_type for i in half.graph.initializer] == [TensorProto.FLOAT16]
+    for value in (*half.graph.input, *half.graph.output):
+        assert value.type.tensor_type.elem_type == TensorProto.FLOAT
+    session = ort.InferenceSession(converted, providers=['CPUExecutionProvider'])
+    (y,) = session.run(None, {'x': np.array([[1, 2]], dtype=np.float32)})
+    np.testing.assert_allclose(y, [[3.5, 4.25]])
+
+
+class TestFastestSession:
+    """Half precision is used only where it works."""
+
+    @staticmethod
+    def _choose(monkeypatch, half_outcome):
+        class Session:
+            def __init__(self, model):
+                self.model = model
+
+            def get_inputs(self):
+                return [SimpleNamespace(name='x')]
+
+            def run(self, outputs, feed):
+                assert feed['x'].shape == (1, 3, 8, 8)
+                if isinstance(half_outcome, Exception):
+                    raise half_outcome
+                return [np.array([half_outcome])]
+
+        monkeypatch.setattr(gpu, '_session', Session)
+        monkeypatch.setattr(gpu, '_half_precision', lambda model: b'half')
+        return gpu._fastest_session(b'full', (1, 3, 8, 8)).model
+
+    def test_works(self, monkeypatch):
+        assert self._choose(monkeypatch, 1.0) == b'half'
+
+    def test_unsupported(self, monkeypatch):
+        assert self._choose(monkeypatch, RuntimeError("no shader-f16")) == b'full'
+
+    @pytest.mark.parametrize('value', [np.nan, np.inf])
+    def test_overflow(self, monkeypatch, value):
+        assert self._choose(monkeypatch, value) == b'full'
+
+    def test_no_gpu(self, monkeypatch):
+        def no_gpu(model):
+            raise MissingDependencyError("no GPU")
+
+        monkeypatch.setattr(gpu, '_session', no_gpu)
+        monkeypatch.setattr(gpu, '_half_precision', lambda model: b'half')
+        with pytest.raises(MissingDependencyError):
+            gpu._fastest_session(b'full', (1, 3, 8, 8))
+
+
 def _fake_engine():
     det = SimpleNamespace(session=SimpleNamespace(_model_path='det.onnx'))
     rec = SimpleNamespace(session=SimpleNamespace(_model_path='rec.onnx'))
@@ -178,7 +246,7 @@ def test_engines_share_sessions(monkeypatch, clean_sessions):
     created = []
 
     class Session:
-        def __init__(self, model):
+        def __init__(self, model, trial_shape):
             created.append(model)
 
         def get_inputs(self):
@@ -187,13 +255,14 @@ def test_engines_share_sessions(monkeypatch, clean_sessions):
         def run(self, outputs, feed):
             return ['index', feed['x']]
 
-    monkeypatch.setattr(gpu, '_session', Session)
+    monkeypatch.setattr(gpu, '_fastest_session', Session)
+    monkeypatch.setattr(gpu.Path, 'read_bytes', lambda path: f'bytes:{path}')
     monkeypatch.setattr(gpu, '_with_argmax', lambda path: f'argmax:{path}')
     first, second = _fake_engine(), _fake_engine()
     gpu.move_to_webgpu(first)
     gpu.move_to_webgpu(second)
 
-    assert created == ['det.onnx', 'argmax:rec.onnx']
+    assert created == ['bytes:det.onnx', 'argmax:rec.onnx']
     assert first.det.session is second.det.session
     assert first.rec.infer_argmax('batch') == ('index', 'batch')
 
@@ -303,6 +372,16 @@ class TestLive:
         engine = rapidocr_engine._get_engine(_config('webgpu'))
         det = engine._load_det_model().session.session
         assert det.get_providers()[0] == gpu.WEBGPU_PROVIDER
+
+    def test_half_precision_in_use(self, monkeypatch, clean_sessions):
+        """The fallback would otherwise hide that half precision is broken."""
+        models = []
+        session = gpu._session
+        monkeypatch.setattr(
+            gpu, '_session', lambda model: models.append(model) or session(model)
+        )
+        rapidocr_engine._create_engine(_config('webgpu'))
+        assert len(models) == 2  # detection and recognition, without fallback
 
     def test_worker_threads(self):
         """Concurrent pages used to crash the process."""

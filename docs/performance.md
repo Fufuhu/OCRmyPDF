@@ -36,13 +36,17 @@ Radeon AI PRO R9700, using `--optimize 0 --output-type pdf`:
 |------------|------|----------------------|
 | Tesseract | 23 s | 0.68% |
 | RapidOCR, CPU | 83 s | 0.05% |
-| RapidOCR, GPU, `--jobs 8` | 22 s | 0.05% |
-| RapidOCR, GPU, `--jobs 8 --no-use-threads` | 17 s | 0.05% |
+| RapidOCR, GPU, `--jobs 12` | 23 s | 0.02% |
+| RapidOCR, GPU, `--jobs 8 --no-use-threads` | 14 s | 0.02% |
+| RapidOCR, GPU, `--jobs 12 --no-use-threads` | 14 s | 0.02% |
 
-Real scans will give different results. More than about 8 jobs did not help,
-since the GPU works on one page at a time. `--no-use-threads` runs the workers
-as processes instead of threads, which lets them do more of the remaining work
-on the CPU at once.
+Real scans will give different results. `--no-use-threads` runs the workers as
+processes instead of threads, which lets them do more of the remaining work on
+the CPU at once. With it, 12 jobs were slightly faster than 8, and 16 no faster
+than 12, because by then the GPU is busy all the time.
+
+Starting up and loading the models takes about 3 seconds for each file, so a GPU
+helps less with files of only a few pages.
 
 ## Memory
 

@@ -9,12 +9,15 @@ ROCm or CUDA. It needs the onnxruntime-webgpu package in place of onnxruntime.
 
 from __future__ import annotations
 
+import logging
 import threading
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from ocrmypdf.exceptions import MissingDependencyError
+
+log = logging.getLogger(__name__)
 
 INSTALL_HINT = (
     "Install OCRmyPDF with its rapidocr-webgpu extra, instead of its rapidocr "
@@ -59,7 +62,7 @@ def check_webgpu() -> None:
         )
 
 
-def _session(model: str | bytes) -> Any:
+def _session(model: bytes) -> Any:
     import onnxruntime as ort
 
     options = ort.SessionOptions()
@@ -128,14 +131,47 @@ def _with_argmax(path: Path) -> bytes:
     return model.SerializeToString()
 
 
+def _half_precision(model: bytes) -> bytes:
+    """The model, computing in 16 bit floats. Its inputs and outputs stay 32 bit."""
+    import onnx
+    from onnxruntime.transformers.float16 import convert_float_to_float16
+
+    return convert_float_to_float16(
+        onnx.load_from_string(model), keep_io_types=True
+    ).SerializeToString()
+
+
+def _fastest_session(model: bytes, trial_shape: tuple[int, ...]) -> Any:
+    """A session computing in half precision, if the GPU can, or else in full.
+
+    Not every GPU has 16 bit floats, and a session may fail only when it is
+    run, so it is tried on an input of trial_shape.
+    """
+    import numpy as np
+
+    try:
+        session = _session(_half_precision(model))
+        trial = np.random.default_rng(0).random(trial_shape, dtype=np.float32)
+        outputs = session.run(None, {session.get_inputs()[0].name: trial})
+        if all(np.isfinite(output).all() for output in outputs):
+            return session
+        reason = "it gave results that are not finite"
+    except MissingDependencyError:
+        raise  # No GPU at all
+    except Exception as e:  # ONNX Runtime's exceptions have no narrower base
+        reason = str(e)
+    log.debug("Not using half precision on the GPU: %s", reason)
+    return _session(model)
+
+
 @cache
 def _det_session(path: str) -> _LockedSession:
-    return _LockedSession(_session(path))
+    return _LockedSession(_fastest_session(Path(path).read_bytes(), (1, 3, 64, 64)))
 
 
 @cache
 def _rec_session(path: str) -> _LockedSession:
-    return _LockedSession(_session(_with_argmax(Path(path))))
+    return _LockedSession(_fastest_session(_with_argmax(Path(path)), (1, 3, 48, 320)))
 
 
 def move_to_webgpu(engine: Any) -> None:
