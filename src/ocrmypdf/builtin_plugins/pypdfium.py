@@ -9,7 +9,7 @@ import threading
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
@@ -470,9 +470,22 @@ def _process_image_for_output(
     return _OutputImage(pil_image, format_name)
 
 
-def _save_image(pil_image: Image.Image, output_file: Path, format_name: str) -> None:
-    """Save PIL image to file with appropriate DPI metadata."""
-    save_kwargs = {}
+def _save_image(
+    pil_image: Image.Image,
+    output_file: Path,
+    format_name: str,
+    *,
+    temporary: bool = False,
+) -> None:
+    """Save PIL image to file with appropriate DPI metadata.
+
+    A temporary PNG, which never becomes part of the output PDF, is compressed
+    lightly: at Pillow's default level, compressing a scanned page can take
+    longer than running OCR on it.
+    """
+    save_kwargs: dict[str, Any] = {}
+    if temporary and format_name == 'PNG':
+        save_kwargs['compress_level'] = 1
     if (
         format_name in ('PNG', 'TIFF')
         and 'dpi' in pil_image.info
@@ -555,6 +568,11 @@ def rasterize_pdf_page(
         rendered.expected_height,
     )
 
-    _save_image(output.image, output_file, output.format_name)
+    _save_image(
+        output.image,
+        output_file,
+        output.format_name,
+        temporary=options is not None and options.lossless_reconstruction,
+    )
 
     return output_file

@@ -17,6 +17,7 @@ from PIL import Image
 from ocrmypdf.exceptions import MissingDependencyError
 from ocrmypdf.hocrtransform import OcrElement
 from ocrmypdf.pluginspec import OrientationConfidence
+from ocrmypdf.rapidocr.gpu import move_to_webgpu
 from ocrmypdf.rapidocr.languages import RecModel
 from ocrmypdf.rapidocr.layout import rapidocr_to_ocr_tree
 from ocrmypdf.rapidocr.models import (
@@ -92,6 +93,7 @@ class EngineConfig:
     max_side_len: int
     rec: RecModel
     model_dir: Path | None = None
+    device: str = 'cpu'
 
     def rapidocr_params(self, rapidocr: Any) -> dict[str, Any]:
         """RapidOCR's ``params`` for this configuration."""
@@ -221,6 +223,8 @@ def _create_engine(config: EngineConfig) -> Any:
             "and a writable directory. To download them in advance, run: "
             f"{DOWNLOAD_COMMAND} LANGUAGE"
         ) from e
+    if config.device == 'webgpu':
+        move_to_webgpu(engine)
     return engine
 
 

@@ -42,7 +42,7 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -65,6 +65,7 @@ from ocrmypdf.rapidocr.engine import (
     read_page,
 )
 from ocrmypdf.rapidocr.geometry import estimate_skew_angle
+from ocrmypdf.rapidocr.gpu import check_webgpu
 from ocrmypdf.rapidocr.languages import _LANGUAGE_MODELS, rec_model_for_languages
 from ocrmypdf.rapidocr.models import (
     DOWNLOAD_COMMAND,
@@ -122,6 +123,11 @@ class RapidOcrOptions(BaseModel):
         ),
     ]
 
+    device: Annotated[
+        Literal['cpu', 'webgpu'],
+        Field(description="Device to run RapidOCR's models on"),
+    ] = 'cpu'
+
     @classmethod
     def add_arguments_to_parser(cls, parser, namespace: str = 'rapidocr'):
         """Add RapidOCR-specific arguments to the argument parser."""
@@ -155,6 +161,17 @@ class RapidOcrOptions(BaseModel):
                 f"installations. Defaults to ${MODEL_DIR_ENV} if set."
             ),
         )
+        group.add_argument(
+            f'--{namespace}-device',
+            choices=['cpu', 'webgpu'],
+            default='cpu',
+            dest=f'{namespace}_device',
+            help=(
+                "Run RapidOCR's detection and recognition models on the CPU, or "
+                "on a GPU with WebGPU, which needs the onnx and "
+                "onnxruntime-webgpu packages."
+            ),
+        )
 
 
 def _engine_config(options: OcrOptions) -> EngineConfig:
@@ -162,6 +179,7 @@ def _engine_config(options: OcrOptions) -> EngineConfig:
         max_side_len=options.rapidocr.max_side_len,
         rec=rec_model_for_languages(options.languages),
         model_dir=options.rapidocr.model_dir,
+        device=options.rapidocr.device,
     )
 
 
@@ -302,6 +320,8 @@ def check_options(options):
     if not _selected(options):
         return
     _import_rapidocr()
+    if options.rapidocr.device == 'webgpu':
+        check_webgpu()
     if options.pdf_renderer == 'sandwich':
         raise BadArgsError(
             "--pdf-renderer sandwich is not supported by --ocr-engine rapidocr. "

@@ -983,7 +983,7 @@ def create_ocr_image(image: Path, page_context: PageContext) -> Path:
 
         # Pillow requires integer DPI
         dpi = tuple(round(coord) for coord in im.info['dpi'])
-        im.save(output_file, dpi=dpi)
+        im.save(output_file, dpi=dpi, compress_level=1)
     return output_file
 
 
